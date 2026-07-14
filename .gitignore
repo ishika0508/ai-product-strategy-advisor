@@ -2,3 +2,6 @@
 outputs/*.zip
 work/test_reports/
 work/test_reports_after/
+work/screenshots/
+work/portable-node/
+node_modules/

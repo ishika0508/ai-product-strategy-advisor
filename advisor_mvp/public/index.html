@@ -1,121 +1,17 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AI Product Strategy Advisor</title>
-    <link rel="stylesheet" href="/style.css" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="A cinematic AI product strategy advisor powered by Gemini and a validated product knowledge base."
+    />
+    <title>Product Strategy Advisor</title>
+    <script type="module" crossorigin src="/assets/index-CaamQM9M.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-C60tRAnC.css">
   </head>
   <body>
-    <main class="app-shell">
-      <header class="topbar" aria-label="Product header">
-        <div>
-          <p class="eyebrow">Strategy Lab</p>
-          <h1>Product Strategy Advisor</h1>
-        </div>
-        <div class="topbar-meta">
-          <span class="status-pill" id="categoryStatus">Ready</span>
-        </div>
-      </header>
-
-      <section class="workspace" aria-label="Strategy generator">
-        <div class="panel input-panel">
-          <div class="title-row">
-            <div>
-              <p class="eyebrow">Brief</p>
-              <h2>Define the idea</h2>
-              <p class="panel-note">Give the advisor enough context to retrieve the right knowledge base files.</p>
-            </div>
-          </div>
-
-          <form id="strategyForm">
-            <label>
-              <span>App idea</span>
-              <textarea id="appIdea" required minlength="8">AI journaling app for stressed college students</textarea>
-            </label>
-
-            <label>
-              <span>Target user</span>
-              <input id="targetUser" value="college students with anxiety and academic pressure" />
-            </label>
-
-            <div class="field-grid">
-              <label>
-                <span>Category</span>
-                <select id="category">
-                  <option>Other / unsure</option>
-                  <option>AI companion</option>
-                  <option>Wellness app</option>
-                  <option selected>Journaling app</option>
-                  <option>Meditation app</option>
-                  <option>Habit tracker</option>
-                  <option>Consumer AI app</option>
-                </select>
-              </label>
-
-              <label>
-                <span>Platform</span>
-                <select id="platform">
-                  <option selected>Mobile app</option>
-                  <option>Web app</option>
-                  <option>Chatbot</option>
-                  <option>Browser extension</option>
-                  <option>B2B tool</option>
-                  <option>Not sure</option>
-                </select>
-              </label>
-            </div>
-
-            <label>
-              <span>Primary goal</span>
-              <select id="primaryGoal">
-                <option selected>Full strategy</option>
-                <option>Acquisition strategy</option>
-                <option>Retention strategy</option>
-                <option>Monetization strategy</option>
-                <option>Onboarding strategy</option>
-                <option>Risk review</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Constraints</span>
-              <input id="constraints" value="solo founder, low budget, launch in India first" />
-            </label>
-
-            <div class="actions">
-              <button type="submit" id="generateButton">Generate Strategy</button>
-              <button type="button" class="secondary" id="sampleButton">Load Sample</button>
-            </div>
-          </form>
-        </div>
-
-        <div class="panel output-panel">
-          <div class="output-header">
-            <div>
-              <p class="eyebrow">Advisor Output</p>
-              <h2>Strategy report</h2>
-            </div>
-            <div class="output-actions">
-              <button type="button" class="secondary" id="copyButton" disabled>Copy</button>
-              <button type="button" class="secondary" id="downloadButton" disabled>Download</button>
-            </div>
-          </div>
-
-          <div class="meta-strip" id="metaStrip">
-            <span>No report generated yet</span>
-          </div>
-
-          <article id="report" class="report empty">
-            <div class="empty-state">
-              <p class="empty-kicker">Ready when you are</p>
-              <h3>Generate a structured strategy from your knowledge base.</h3>
-              <p>Start with a clear app idea, target user, and category. The report will include positioning, acquisition, retention, risks, KPIs, and a 30-day MVP plan.</p>
-            </div>
-          </article>
-        </div>
-      </section>
-    </main>
-    <script src="/app.js"></script>
+    <div id="root"></div>
   </body>
 </html>
