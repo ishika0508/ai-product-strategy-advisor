@@ -8,14 +8,24 @@
   </head>
   <body>
     <main class="app-shell">
+      <header class="topbar" aria-label="Product header">
+        <div>
+          <p class="eyebrow">Strategy Lab</p>
+          <h1>Product Strategy Advisor</h1>
+        </div>
+        <div class="topbar-meta">
+          <span class="status-pill" id="categoryStatus">Ready</span>
+        </div>
+      </header>
+
       <section class="workspace" aria-label="Strategy generator">
         <div class="panel input-panel">
           <div class="title-row">
             <div>
-              <p class="eyebrow">MVP</p>
-              <h1>AI Product Strategy Advisor</h1>
+              <p class="eyebrow">Brief</p>
+              <h2>Define the idea</h2>
+              <p class="panel-note">Give the advisor enough context to retrieve the right knowledge base files.</p>
             </div>
-            <span class="status-pill" id="categoryStatus">Ready</span>
           </div>
 
           <form id="strategyForm">
@@ -83,8 +93,8 @@
         <div class="panel output-panel">
           <div class="output-header">
             <div>
-              <p class="eyebrow">Report</p>
-              <h2>Strategy Output</h2>
+              <p class="eyebrow">Advisor Output</p>
+              <h2>Strategy report</h2>
             </div>
             <div class="output-actions">
               <button type="button" class="secondary" id="copyButton" disabled>Copy</button>
@@ -97,7 +107,11 @@
           </div>
 
           <article id="report" class="report empty">
-            <p>Enter an idea and generate a strategy.</p>
+            <div class="empty-state">
+              <p class="empty-kicker">Ready when you are</p>
+              <h3>Generate a structured strategy from your knowledge base.</h3>
+              <p>Start with a clear app idea, target user, and category. The report will include positioning, acquisition, retention, risks, KPIs, and a 30-day MVP plan.</p>
+            </div>
           </article>
         </div>
       </section>
