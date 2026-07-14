@@ -1,0 +1,12 @@
+{
+  "name": "ai-product-strategy-advisor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI Product Strategy Advisor MVP using Gemini and a markdown knowledge base.",
+  "scripts": {
+    "start": "node advisor_mvp/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

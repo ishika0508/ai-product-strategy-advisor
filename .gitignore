@@ -1,0 +1,4 @@
+.env
+outputs/*.zip
+work/test_reports/
+work/test_reports_after/
