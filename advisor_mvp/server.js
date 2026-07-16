@@ -13,6 +13,14 @@ const PORT = Number(process.env.PORT || 4317);
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 const USE_GEMINI = Boolean(GEMINI_API_KEY);
+const RATE_LIMIT_MAX = positiveInteger(process.env.RATE_LIMIT_MAX, 10);
+const RATE_LIMIT_WINDOW_MS = positiveInteger(process.env.RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000);
+const RATE_LIMITS = new Map();
+
+function positiveInteger(value, fallback) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 function loadEnv(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -128,10 +136,16 @@ const APP_NAMES = {
   "apps/wysa.md": "Wysa",
 };
 
+const FOCUSED_GOAL_SECTIONS = {
+  "Retention strategy": [1, 7, 8, 9, 13],
+  "Acquisition strategy": [1, 10, 13],
+  "Monetization strategy": [1, 11, 13],
+  "Onboarding strategy": [1, 3, 4, 6, 13],
+  "Risk review": [1, 12, 13],
+};
+
 function readText(relativePath) {
-  const fullPath = path.join(KB_DIR, relativePath);
-  if (!fullPath.startsWith(KB_DIR) || !fs.existsSync(fullPath)) return "";
-  return fs.readFileSync(fullPath, "utf8");
+  return KB_CACHE.get(String(relativePath).replace(/\\/g, "/")) || "";
 }
 
 function addWeighted(map, file, weight, reason) {
@@ -143,12 +157,12 @@ function addWeighted(map, file, weight, reason) {
 
 function inferCategory(text) {
   const value = text.toLowerCase();
-  if (/\b(ai friend|companion|lonely|relationship|girlfriend|boyfriend)\b/.test(value)) return "AI companion";
-  if (/\b(journal|diary|reflection|reflect)\b/.test(value)) return "Journaling app";
+  if (/\b(ai (best )?friend|best friend|companion|lonely|relationship|girlfriend|boyfriend)\b/.test(value)) return "AI companion";
+  if (/\b(journal(?:ing)?|diary|reflection|reflect)\b/.test(value)) return "Journaling app";
   if (/\b(sleep|insomnia|bedtime|meditation|mindfulness)\b/.test(value)) return "Meditation app";
   if (/\b(habit|routine|streak|goals?)\b/.test(value)) return "Habit tracker";
   if (/\b(ai|chatbot|assistant)\b/.test(value)) return "Consumer AI app";
-  if (/\b(wellness|self-care|mental health|stress|anxiety)\b/.test(value)) return "Wellness app";
+  if (/\b(wellness|self-care|mental health|mood|adhd|stress|anxiety|check-in)\b/.test(value)) return "Wellness app";
   return "Other / unsure";
 }
 
@@ -174,17 +188,21 @@ function retrieve(input) {
     }
   }
 
-  const allKbFiles = listMarkdownFiles(KB_DIR).map((file) => path.relative(KB_DIR, file).replace(/\\/g, "/"));
-  for (const file of allKbFiles) {
+  for (const file of KB_FILES) {
     const filenameTokens = file.toLowerCase().replace(/[_/.-]/g, " ").split(/\s+/).filter(Boolean);
     const overlap = filenameTokens.filter((token) => combined.includes(token)).length;
     if (overlap > 0) addWeighted(scored, file, overlap * 4, "filename match");
   }
 
-  const selected = Array.from(scored.values())
-    .filter((item) => fs.existsSync(path.join(KB_DIR, item.file)))
+  const ranked = Array.from(scored.values())
+    .filter((item) => KB_CACHE.has(item.file))
+    .sort((a, b) => b.score - a.score || a.file.localeCompare(b.file));
+  const required = ranked.filter((item) => ALWAYS_INCLUDE.includes(item.file));
+  const selected = [
+    ...ranked.filter((item) => !ALWAYS_INCLUDE.includes(item.file)).slice(0, 12 - required.length),
+    ...required,
+  ]
     .sort((a, b) => b.score - a.score || a.file.localeCompare(b.file))
-    .slice(0, 12)
     .map((item) => ({ ...item, content: readText(item.file) }));
 
   return { category, selected };
@@ -199,6 +217,11 @@ function listMarkdownFiles(dir) {
   }
   return out;
 }
+
+const KB_FILES = listMarkdownFiles(KB_DIR).map((file) => path.relative(KB_DIR, file).replace(/\\/g, "/"));
+const KB_CACHE = new Map(
+  KB_FILES.map((relativePath) => [relativePath, fs.readFileSync(path.join(KB_DIR, relativePath), "utf8")]),
+);
 
 function section(text, heading) {
   const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -300,6 +323,20 @@ function mdList(items, fallback) {
   return clean.map((item) => item.startsWith("- ") ? item : `- ${item}`).join("\n");
 }
 
+function reportForPrimaryGoal(fullReport, primaryGoal) {
+  const allowedSections = FOCUSED_GOAL_SECTIONS[primaryGoal];
+  if (!allowedSections) return fullReport;
+
+  const allowed = new Set(allowedSections);
+  const blocks = fullReport.trim().split(/\n(?=##\s+\d+\.)/);
+  const title = blocks.shift();
+  const focused = blocks.filter((block) => {
+    const match = block.match(/^##\s+(\d+)\./);
+    return match && allowed.has(Number(match[1]));
+  });
+  return [title, ...focused].join("\n\n") + "\n";
+}
+
 function strategyReport(input, retrieval) {
   const apps = selectedApps(retrieval.selected);
   const appNames = apps.map((app) => app.name);
@@ -329,7 +366,7 @@ function strategyReport(input, retrieval) {
     "Complaint themes from reviews, support, and refunds.",
   ];
 
-  return `# AI Product Strategy Report
+  const fullReport = `# AI Product Strategy Report
 
 ## 1. One-Line Strategy Summary
 Position **${appIdea}** as a focused ${category.toLowerCase()} for **${target}**, using proven patterns from ${appNames.length ? appNames.join(", ") : "the closest knowledge base examples"} while avoiding the common risks in sensitive wellness and AI products.
@@ -479,6 +516,7 @@ Avoid:
 - What is the safest free experience?
 - Which metric would prove the first version is working?
 `;
+  return reportForPrimaryGoal(fullReport, input.primaryGoal);
 }
 
 function advisorPrompt(input, retrieval) {
@@ -487,6 +525,7 @@ function advisorPrompt(input, retrieval) {
 
 You must follow these rules exactly:
 - Use exactly the 16 headings listed below. Do not rename, remove, merge, or reorder them.
+- Prioritize the user's Primary goal (${input.primaryGoal}) by making its matching sections the most specific and actionable. When Primary goal is Full strategy, preserve all 16 canonical headings exactly as written.
 - Do not invent an app name, working title, company name, metric, study, user count, or source.
 - Do not promise outcomes such as "fall asleep in 10 minutes", "reduce anxiety", or "improve retention" unless the provided notes explicitly support that claim.
 - If you make an assumption, label it as an assumption.
@@ -532,36 +571,82 @@ async function generateWithGemini(prompt) {
     return { ok: false, error: "GEMINI_API_KEY is missing." };
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [
-        {
-          role: "user",
-          parts: [{ text: prompt }],
-        },
-      ],
-      generationConfig: {
-        temperature: 0.35,
-        topP: 0.9,
-        maxOutputTokens: 8192,
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY,
       },
-    }),
-  });
+      signal: controller.signal,
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: prompt }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.35,
+          topP: 0.9,
+          maxOutputTokens: 8192,
+        },
+      }),
+    });
 
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message = data.error?.message || `Gemini request failed with status ${response.status}`;
-    return { ok: false, error: message };
+    const data = await response.json().catch(() => ({}));
+    if (data.promptFeedback?.blockReason) {
+      return { ok: false, error: `Gemini blocked the prompt: ${data.promptFeedback.blockReason}` };
+    }
+    if (!response.ok) {
+      const message = data.error?.message || `Gemini request failed with status ${response.status}`;
+      return { ok: false, error: message };
+    }
+    if (!Array.isArray(data.candidates) || data.candidates.length === 0) {
+      return { ok: false, error: "Gemini returned no candidates." };
+    }
+
+    const candidate = data.candidates[0];
+    const text = candidate.content?.parts?.map((part) => part.text || "").join("\n").trim();
+    if (!text) {
+      return { ok: false, error: "Gemini returned an empty response." };
+    }
+    return {
+      ok: true,
+      text,
+      truncated: candidate.finishReason === "MAX_TOKENS",
+      finishReason: candidate.finishReason || "",
+    };
+  } catch (error) {
+    if (error?.name === "AbortError" || controller.signal.aborted) {
+      return { ok: false, error: "Gemini timed out" };
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function checkRateLimit(ip, now = Date.now()) {
+  const key = ip || "unknown";
+  let bucket = RATE_LIMITS.get(key);
+  if (!bucket || now - bucket.startedAt >= RATE_LIMIT_WINDOW_MS) {
+    bucket = { startedAt: now, count: 0 };
+    RATE_LIMITS.set(key, bucket);
   }
 
-  const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("\n").trim();
-  if (!text) {
-    return { ok: false, error: "Gemini returned an empty response." };
+  if (bucket.count >= RATE_LIMIT_MAX) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - bucket.startedAt)) / 1000)),
+    };
   }
-  return { ok: true, text };
+  bucket.count += 1;
+  return { allowed: true, retryAfterSeconds: 0 };
 }
 
 function parseBody(req) {
@@ -606,10 +691,11 @@ function contentType(filePath) {
 }
 
 function serveStatic(req, res) {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const safePath = url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname);
   const fullPath = path.normalize(path.join(PUBLIC_DIR, safePath));
-  if (!fullPath.startsWith(PUBLIC_DIR) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+  const isInsidePublic = fullPath === PUBLIC_DIR || fullPath.startsWith(PUBLIC_DIR + path.sep);
+  if (!isInsidePublic || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Not found");
     return;
@@ -620,7 +706,16 @@ function serveStatic(req, res) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (req.method === "POST" && req.url === "/api/generate") {
+    const requestUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+
+    if (req.method === "POST" && requestUrl.pathname === "/api/generate") {
+      const rateLimit = checkRateLimit(req.socket.remoteAddress);
+      if (!rateLimit.allowed) {
+        res.setHeader("Retry-After", String(rateLimit.retryAfterSeconds));
+        sendJson(res, 429, { error: "Rate limit exceeded. Please try again later." });
+        return;
+      }
+
       const input = await parseBody(req);
       if (!input.appIdea || String(input.appIdea).trim().length < 8) {
         sendJson(res, 400, { error: "Please enter a clearer app idea." });
@@ -646,8 +741,9 @@ const server = http.createServer(async (req, res) => {
           aiProvider: "Clarification guard",
           aiModel: "",
           aiError: "",
-          prompt: "",
+          truncated: false,
           needsClarification: true,
+          ...(requestUrl.searchParams.get("debug") === "1" ? { prompt: "" } : {}),
         });
         return;
       }
@@ -657,6 +753,7 @@ const server = http.createServer(async (req, res) => {
       let aiUsed = false;
       let aiError = "";
       let report = localReport;
+      let truncated = false;
 
       if (USE_GEMINI) {
         try {
@@ -664,6 +761,7 @@ const server = http.createServer(async (req, res) => {
           if (gemini.ok) {
             aiUsed = true;
             report = gemini.text;
+            truncated = Boolean(gemini.truncated);
           } else {
             aiError = gemini.error;
           }
@@ -684,8 +782,14 @@ const server = http.createServer(async (req, res) => {
         aiProvider: aiUsed ? "Gemini" : "Local fallback",
         aiModel: aiUsed ? GEMINI_MODEL : "",
         aiError,
-        prompt,
+        truncated,
+        ...(requestUrl.searchParams.get("debug") === "1" ? { prompt } : {}),
       });
+      return;
+    }
+
+    if (req.method === "GET" && requestUrl.pathname === "/health") {
+      sendJson(res, 200, { status: "ok", aiEnabled: USE_GEMINI, model: GEMINI_MODEL });
       return;
     }
 
@@ -697,10 +801,22 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Method not allowed");
   } catch (error) {
-    sendJson(res, 500, { error: error.message });
+    console.error(error?.stack || error);
+    sendJson(res, 500, { error: "Internal error" });
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`AI Product Strategy Advisor running at http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`AI Product Strategy Advisor running at http://localhost:${PORT}`);
+  });
+}
+
+module.exports = {
+  retrieve,
+  inferCategory,
+  inputQuality,
+  strategyReport,
+  section,
+  bulletsFrom,
+};

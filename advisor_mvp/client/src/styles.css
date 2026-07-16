@@ -247,6 +247,13 @@
     text-transform: uppercase;
   }
 
+  .truncated-warning {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: #d89d62;
+  }
+
   .report-shell {
     min-height: 720px;
     background:
@@ -305,15 +312,65 @@
     color: #f4f1ea;
   }
 
+  .report-prose h3,
+  .report-prose h4 {
+    margin-top: 1.65rem;
+    color: #f4f1ea;
+  }
+
+  .report-prose h3 {
+    font-size: 1.12rem;
+  }
+
+  .report-prose h4 {
+    font-size: 1rem;
+  }
+
   .report-prose p,
   .report-prose li {
     font-size: 1rem;
     line-height: 1.72;
   }
 
-  .report-prose ul {
+  .report-prose ul,
+  .report-prose ol {
     margin: 0.8rem 0 1.1rem;
     padding-left: 1.25rem;
+  }
+
+  .report-prose ul {
+    list-style: disc;
+  }
+
+  .report-prose ol {
+    list-style: decimal;
+  }
+
+  .report-table-wrap {
+    margin: 1.25rem 0;
+    overflow-x: auto;
+    border: 1px solid rgba(244, 241, 234, 0.12);
+  }
+
+  .report-prose table {
+    width: 100%;
+    min-width: 34rem;
+    border-collapse: collapse;
+    text-align: left;
+  }
+
+  .report-prose th,
+  .report-prose td {
+    border-bottom: 1px solid rgba(244, 241, 234, 0.1);
+    padding: 0.85rem 1rem;
+    vertical-align: top;
+  }
+
+  .report-prose th {
+    color: #f4f1ea;
+    background: rgba(244, 241, 234, 0.055);
+    font-size: 0.78rem;
+    text-transform: uppercase;
   }
 
   .report-prose blockquote {

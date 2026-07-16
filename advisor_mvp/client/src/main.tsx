@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
+  AlertTriangle,
   BookOpenText,
   BrainCircuit,
   Check,
@@ -48,6 +49,7 @@ type StrategyResponse = {
   aiModel: string;
   aiProvider: string;
   aiError?: string;
+  truncated?: boolean;
   needsClarification?: boolean;
 };
 
@@ -169,6 +171,7 @@ function App() {
         aiModel: "",
         aiProvider: "Error",
         aiError: error instanceof Error ? error.message : "Unknown error",
+        truncated: false,
       });
     } finally {
       setLoading(false);
@@ -317,15 +320,18 @@ function App() {
             viewport={{ once: true, margin: "-80px" }}
             transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
             className="demo-stage"
-            aria-live="polite"
-            aria-busy={loading}
           >
-            <div className="demo-rail">
+            <div id="metaStrip" className="demo-rail" role="status">
               <span>{result?.aiUsed ? `Gemini / ${result.aiModel}` : result?.needsClarification ? "Clarification mode" : "Ready"}</span>
+              {result?.truncated && (
+                <span className="truncated-warning">
+                  <AlertTriangle size={14} aria-hidden="true" /> Response may be incomplete
+                </span>
+              )}
               <span>{sourceSummary}</span>
             </div>
 
-            <div className="report-shell">
+            <article id="report" className="report-shell" aria-live="polite" aria-busy={loading}>
               <AnimatePresence mode="wait">
                 {!result ? (
                   <motion.div
@@ -373,14 +379,14 @@ function App() {
                         </button>
                       </div>
                     </div>
-                    <article
+                    <div
                       className="report-prose"
                       dangerouslySetInnerHTML={{ __html: markdownToHtml(result.report) }}
                     />
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
+            </article>
           </motion.div>
         </div>
       </section>
@@ -693,33 +699,62 @@ function Pill({ children }: { children: React.ReactNode }) {
 function markdownToHtml(markdown: string) {
   const lines = markdown.split(/\r?\n/);
   const html: string[] = [];
-  let inList = false;
+  let listType: "ul" | "ol" | null = null;
 
   function closeList() {
-    if (inList) {
-      html.push("</ul>");
-      inList = false;
+    if (listType) {
+      html.push(`</${listType}>`);
+      listType = null;
     }
   }
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+  function openList(type: "ul" | "ol") {
+    if (listType === type) return;
+    closeList();
+    html.push(`<${type}>`);
+    listType = type;
+  }
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const trimmed = lines[index].trim();
     if (!trimmed) {
       closeList();
       continue;
     }
-    if (trimmed.startsWith("# ")) {
+
+    const nextLine = lines[index + 1]?.trim() || "";
+    if (isTableRow(trimmed) && isTableDivider(nextLine)) {
       closeList();
-      html.push(`<h1>${inline(trimmed.slice(2))}</h1>`);
+      const headers = tableCells(trimmed);
+      const rows: string[][] = [];
+      index += 2;
+      while (index < lines.length && isTableRow(lines[index].trim())) {
+        rows.push(tableCells(lines[index].trim()));
+        index += 1;
+      }
+      index -= 1;
+      html.push(
+        `<div class="report-table-wrap"><table><thead><tr>${headers.map((cell) => `<th>${cell}</th>`).join("")}</tr></thead>` +
+          `<tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`,
+      );
+    } else if (trimmed.startsWith("#### ")) {
+      closeList();
+      html.push(`<h4>${inline(trimmed.slice(5))}</h4>`);
+    } else if (trimmed.startsWith("### ")) {
+      closeList();
+      html.push(`<h3>${inline(trimmed.slice(4))}</h3>`);
     } else if (trimmed.startsWith("## ")) {
       closeList();
       html.push(`<h2>${inline(trimmed.slice(3))}</h2>`);
+    } else if (trimmed.startsWith("# ")) {
+      closeList();
+      html.push(`<h1>${inline(trimmed.slice(2))}</h1>`);
     } else if (trimmed.startsWith("- ")) {
-      if (!inList) {
-        html.push("<ul>");
-        inList = true;
-      }
+      openList("ul");
       html.push(`<li>${inline(trimmed.slice(2))}</li>`);
+    } else if (/^\d+\.\s+/.test(trimmed)) {
+      openList("ol");
+      html.push(`<li>${inline(trimmed.replace(/^\d+\.\s+/, ""))}</li>`);
     } else if (trimmed.startsWith("> ")) {
       closeList();
       html.push(`<blockquote>${inline(trimmed.slice(2))}</blockquote>`);
@@ -730,6 +765,26 @@ function markdownToHtml(markdown: string) {
   }
   closeList();
   return html.join("");
+}
+
+function isTableRow(line: string) {
+  return line.includes("|") && line.replace(/^\||\|$/g, "").split("|").length >= 2;
+}
+
+function isTableDivider(line: string) {
+  if (!isTableRow(line)) return false;
+  return line
+    .replace(/^\||\|$/g, "")
+    .split("|")
+    .map((cell) => cell.trim())
+    .every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
+function tableCells(line: string) {
+  return line
+    .replace(/^\||\|$/g, "")
+    .split("|")
+    .map((cell) => inline(cell.trim()));
 }
 
 function inline(text: string) {
