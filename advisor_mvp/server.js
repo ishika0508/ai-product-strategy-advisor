@@ -196,8 +196,16 @@ function retrieve(input) {
 
   const ranked = Array.from(scored.values())
     .filter((item) => KB_CACHE.has(item.file))
+    .filter((item) => {
+      const scope = input.documentScope;
+      if (!scope || scope === "all") return true;
+      if (Array.isArray(scope)) return scope.includes(item.file);
+      return item.file.startsWith(`${scope}/`);
+    })
     .sort((a, b) => b.score - a.score || a.file.localeCompare(b.file));
-  const required = ranked.filter((item) => ALWAYS_INCLUDE.includes(item.file));
+  const required = input.documentScope && input.documentScope !== "all"
+    ? []
+    : ranked.filter((item) => ALWAYS_INCLUDE.includes(item.file));
   const selected = [
     ...ranked.filter((item) => !ALWAYS_INCLUDE.includes(item.file)).slice(0, 12 - required.length),
     ...required,
@@ -222,6 +230,57 @@ const KB_FILES = listMarkdownFiles(KB_DIR).map((file) => path.relative(KB_DIR, f
 const KB_CACHE = new Map(
   KB_FILES.map((relativePath) => [relativePath, fs.readFileSync(path.join(KB_DIR, relativePath), "utf8")]),
 );
+
+function titleFromFile(file) {
+  const name = path.basename(file, ".md").replace(/_/g, " ");
+  return name.replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function passageFromContent(content, maxLength = 620) {
+  const paragraphs = String(content || "")
+    .split(/\n\s*\n/)
+    .map((block) => block.replace(/^#{1,6}\s+.*$/gm, "").replace(/^[-*>]\s+/gm, "").replace(/\s+/g, " ").trim())
+    .filter((block) => block.length > 90);
+  const passage = paragraphs[0] || String(content || "").replace(/[#*_`>-]/g, " ").replace(/\s+/g, " ").trim();
+  return passage.length > maxLength ? `${passage.slice(0, maxLength).trim()}...` : passage;
+}
+
+function chunkCount(content) {
+  const sections = String(content || "").split(/\n(?=#{2,4}\s+)/).filter((part) => part.trim().length > 80);
+  return Math.max(1, sections.length);
+}
+
+function evidenceItem(item, index) {
+  const content = item.content || readText(item.file);
+  return {
+    file: item.file,
+    title: titleFromFile(item.file),
+    category: item.file.split("/")[0] || "other",
+    score: item.score,
+    reasons: item.reasons,
+    citation: index + 1,
+    section: "Knowledge base excerpt",
+    chunk: 1,
+    passage: passageFromContent(content),
+  };
+}
+
+function libraryDocuments() {
+  return KB_FILES.map((file) => {
+    const content = readText(file);
+    return {
+      file,
+      title: titleFromFile(file),
+      category: file.split("/")[0] || "other",
+      fileType: "Markdown",
+      characters: content.length,
+      chunks: chunkCount(content),
+      status: "Indexed",
+      source: "Bundled knowledge base",
+      preview: passageFromContent(content, 360),
+    };
+  });
+}
 
 function section(text, heading) {
   const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -708,6 +767,37 @@ const server = http.createServer(async (req, res) => {
   try {
     const requestUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
+    if (req.method === "GET" && requestUrl.pathname === "/api/library") {
+      sendJson(res, 200, { documents: libraryDocuments(), total: KB_FILES.length });
+      return;
+    }
+
+    if (req.method === "POST" && requestUrl.pathname === "/api/retrieve") {
+      const body = await parseBody(req);
+      const query = String(body.query || "").trim();
+      if (query.length < 3) {
+        sendJson(res, 400, { error: "Enter a more specific retrieval query." });
+        return;
+      }
+      const retrieval = retrieve({
+        appIdea: query,
+        targetUser: "",
+        category: "Other / unsure",
+        platform: "Not sure",
+        primaryGoal: "Full strategy",
+        constraints: "",
+        documentScope: String(body.documentScope || "all"),
+      });
+      sendJson(res, 200, {
+        query,
+        inferredCategory: retrieval.category,
+        method: "Weighted keyword and category retrieval",
+        searched: KB_FILES.length,
+        results: retrieval.selected.map(evidenceItem),
+      });
+      return;
+    }
+
     if (req.method === "POST" && requestUrl.pathname === "/api/generate") {
       const rateLimit = checkRateLimit(req.socket.remoteAddress);
       if (!rateLimit.allowed) {
@@ -728,6 +818,9 @@ const server = http.createServer(async (req, res) => {
         platform: String(input.platform || "Not sure"),
         primaryGoal: String(input.primaryGoal || "Full strategy"),
         constraints: String(input.constraints || "").trim(),
+        documentScope: Array.isArray(input.documentScope)
+          ? input.documentScope.map(String)
+          : String(input.documentScope || "all"),
       };
       const quality = inputQuality(normalizedInput);
       if (quality.needsClarification) {
@@ -775,7 +868,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, {
         input: normalizedInput,
         inferredCategory: retrieval.category,
-        selectedFiles: retrieval.selected.map(({ file, score, reasons }) => ({ file, score, reasons })),
+        selectedFiles: retrieval.selected.map(evidenceItem),
         report,
         localReport,
         aiUsed,

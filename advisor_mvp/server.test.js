@@ -72,6 +72,13 @@ test("always selects the required knowledge-base files", () => {
   }
 });
 
+test("collection scope restricts retrieval to that knowledge-base folder", () => {
+  const input = { ...makeInput("retention patterns for journaling apps"), documentScope: "apps" };
+  const selected = retrieve(input).selected.map((item) => item.file);
+  assert.ok(selected.length > 0);
+  assert.ok(selected.every((file) => file.startsWith("apps/")));
+});
+
 test("flags vague input for clarification", () => {
   const quality = inputQuality({ appIdea: "I want to build an app", targetUser: "" });
   assert.equal(quality.needsClarification, true);
