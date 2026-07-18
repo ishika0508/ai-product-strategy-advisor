@@ -6,6 +6,9 @@ const {
   inferCategory,
   inputQuality,
   strategyReport,
+  relevantPassageFromContent,
+  invalidCitationNumbers,
+  markInvalidCitations,
 } = require("./server");
 
 const SAMPLE_IDEAS = [
@@ -111,4 +114,21 @@ test("focused local strategies include only summary and relevant sections", () =
       goal,
     );
   }
+});
+
+test("chat passage selection favors text that overlaps the question", () => {
+  const content = [
+    "This introductory paragraph describes a generic product overview with enough words to qualify as a searchable passage for the test.",
+    "Finch retention depends on emotional attachment to a virtual pet and completing small self-care goals, which makes this passage relevant to retention questions.",
+  ].join("\n\n");
+  const passage = relevantPassageFromContent(content, "How does Finch use a virtual pet for retention?");
+  assert.match(passage, /emotional attachment to a virtual pet/);
+});
+
+test("chat citation validation rejects markers outside the supplied evidence", () => {
+  assert.deepEqual(invalidCitationNumbers("Supported [1] [2, 4], invalid [9] and [13].", 4), [9, 13]);
+  assert.equal(
+    markInvalidCitations("Supported [2], invalid [13].", 4),
+    "Supported [2], invalid (not supported by a supplied source).",
+  );
 });

@@ -22,6 +22,7 @@ import {
   Library,
   Loader2,
   Menu,
+  MessageSquareText,
   MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
@@ -37,7 +38,7 @@ import {
 } from "lucide-react";
 import "./styles.css";
 
-type Page = "overview" | "advisor" | "library" | "history" | "retrieval" | "evaluation";
+type Page = "overview" | "advisor" | "chat" | "library" | "history" | "retrieval" | "evaluation";
 type EvidenceTab = "sources" | "passages" | "details";
 type Category = "Other / unsure" | "AI companion" | "Wellness app" | "Journaling app" | "Meditation app" | "Habit tracker" | "Consumer AI app";
 
@@ -61,6 +62,27 @@ type Evidence = {
   section: string;
   chunk: number;
   passage: string;
+};
+
+type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources?: Evidence[];
+  createdAt: string;
+  error?: boolean;
+  model?: string;
+  truncated?: boolean;
+};
+
+type ChatResponse = {
+  answer: string;
+  sources: Evidence[];
+  inferredCategory: string;
+  model: string;
+  provider: string;
+  truncated?: boolean;
+  error?: string;
 };
 
 type StrategyResponse = {
@@ -131,6 +153,7 @@ const navigation = [
   { label: "Workspace", items: [
     { id: "overview" as Page, label: "Overview", icon: LayoutDashboard },
     { id: "advisor" as Page, label: "Strategy Advisor", icon: Sparkles },
+    { id: "chat" as Page, label: "Research Chat", icon: MessageSquareText },
     { id: "library" as Page, label: "Research Library", icon: Library },
     { id: "history" as Page, label: "Analysis History", icon: History },
   ] },
@@ -203,6 +226,7 @@ function App() {
               onOpenLibrary={() => navigate("library")}
             />
           )}
+          {page === "chat" && <ResearchChat documents={documents} onToast={setToast} />}
           {page === "library" && <ResearchLibrary documents={documents} setDocuments={setDocuments} />}
           {page === "history" && <AnalysisHistory analyses={analyses} onOpen={openAnalysis} />}
           {page === "retrieval" && <RetrievalExplorer onUseEvidence={(evidence) => { setSelectedEvidence(evidence); navigate("advisor"); }} />}
@@ -259,7 +283,7 @@ function Overview({ documents, analyses, onNavigate, onOpenAnalysis }: { documen
   const categories = useMemo(() => Object.entries(indexed.reduce<Record<string, number>>((counts, document) => ({ ...counts, [document.category]: (counts[document.category] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]), [indexed]);
   const citations = analyses.reduce((total, analysis) => total + analysis.citations, 0);
   return <div className="page-stack">
-    <PageHeader title="Product Strategy Workspace" description="Monitor the research library, evidence-backed analyses, and retrieval coverage for this project." actions={<><button className="button secondary" onClick={() => onNavigate("library")}><Upload size={16} />Upload research</button><button className="button primary" onClick={() => onNavigate("advisor")}><Sparkles size={16} />Start new analysis</button></>} />
+    <PageHeader title="Product Strategy Workspace" description="Monitor the research library, evidence-backed analyses, and retrieval coverage for this project." actions={<><button className="button secondary" onClick={() => onNavigate("library")}><Upload size={16} />Upload research</button><button className="button secondary" onClick={() => onNavigate("chat")}><MessageSquareText size={16} />Research Chat</button><button className="button primary" onClick={() => onNavigate("advisor")}><Sparkles size={16} />Start new analysis</button></>} />
     <section className="metrics-strip" aria-label="Workspace metrics">
       <Metric label="Documents indexed" value={String(indexed.length)} note="Live knowledge base" />
       <Metric label="Research sources" value={String(new Set(indexed.map((doc) => doc.category)).size)} note="Source categories" />
@@ -288,11 +312,13 @@ function Advisor({ input, setInput, result, setResult, documents, onSaved, selec
   const [evidenceOpen, setEvidenceOpen] = useState(true);
   const [evidenceTab, setEvidenceTab] = useState<EvidenceTab>("sources");
   const [saved, setSaved] = useState(false);
+  const [chatSession, setChatSession] = useState(0);
+  const [chatInput, setChatInput] = useState<StrategyInput>(input);
   const startedAt = useRef(0);
 
   async function generate(event?: React.FormEvent) {
     event?.preventDefault();
-    setLoading(true); setProgress(0); setSaved(false); startedAt.current = performance.now();
+    setLoading(true); setProgress(0); setSaved(false); setResult(null); setSelectedEvidence(null); setChatInput({ ...input }); setChatSession((value) => value + 1); startedAt.current = performance.now();
     const timers = [window.setTimeout(() => setProgress(1), 650), window.setTimeout(() => setProgress(2), 1500)];
     try {
       const response = await fetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
@@ -328,6 +354,7 @@ function Advisor({ input, setInput, result, setResult, documents, onSaved, selec
         </form>
         <section className="analysis-output" aria-live="polite" aria-busy={loading}>
           {loading ? <GenerationProgress active={progress} /> : result ? <><div className="output-toolbar"><div><span className="status-dot" />Analysis complete <small>{result.aiUsed ? result.aiModel : result.aiProvider}</small></div><div><button className="icon-text" onClick={copy}><Copy size={15} />Copy</button><button className="icon-text" onClick={download}><Download size={15} />Export</button><button className="icon-text" onClick={save} disabled={saved}><Archive size={15} />{saved ? "Saved" : "Save"}</button><button className="icon-text" onClick={() => generate()}><RefreshCw size={15} />Regenerate</button><button className="icon-button" onClick={() => setEvidenceOpen(!evidenceOpen)} aria-label="Toggle evidence panel">{evidenceOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}</button></div></div><div className="evidence-summary"><strong>{result.selectedFiles.length} sources retrieved</strong><span>{result.inferredCategory}</span>{result.truncated && <span className="warning"><CircleAlert size={14} />Response truncated</span>}</div><article className="strategy-report" onClick={reportClick} dangerouslySetInnerHTML={{ __html: reportHtml }} /></> : <AnalysisEmpty onTemplate={(query, goal) => setInput((current) => ({ ...current, appIdea: query, primaryGoal: goal }))} />}
+          {(loading || result) && <InlineAnalysisChat key={chatSession} input={chatInput} result={loading ? null : result} generating={loading} onEvidence={(evidence) => { setSelectedEvidence(evidence); setEvidenceTab("passages"); setEvidenceOpen(true); }} onToast={onToast} />}
         </section>
       </div>
       {evidenceOpen && <EvidencePanel result={result} selected={selectedEvidence} onSelect={setSelectedEvidence} tab={evidenceTab} onTab={setEvidenceTab} onClose={() => setEvidenceOpen(false)} onOpenLibrary={onOpenLibrary} responseTime={result ? Math.max(1, Math.round((performance.now() - startedAt.current) / 100) / 10) : 0} />}
@@ -338,6 +365,173 @@ function Advisor({ input, setInput, result, setResult, documents, onSaved, selec
 function GenerationProgress({ active }: { active: number }) { const steps = ["Searching research library", "Selecting relevant evidence", "Generating strategy analysis"]; return <div className="generation-state"><div className="generation-mark"><Loader2 className="spin" size={22} /></div><h2>Building an evidence-backed analysis</h2><p>The advisor is searching the indexed research before drafting recommendations.</p><ol>{steps.map((step, index) => <li className={index < active ? "done" : index === active ? "active" : ""} key={step}><span>{index < active ? <Check size={14} /> : index + 1}</span><div><strong>{step}</strong><small>{index < active ? "Complete" : index === active ? "In progress" : "Waiting"}</small></div></li>)}</ol></div>; }
 
 function AnalysisEmpty({ onTemplate }: { onTemplate: (query: string, goal: string) => void }) { return <div className="analysis-empty"><div className="empty-document"><FileSearch size={28} /></div><h2>Start with a decision, not a prompt</h2><p>Ask a focused product question. The resulting brief will show the research files and passages used to support it.</p><div>{templates.slice(0, 3).map(([label, query, goal]) => <button key={label} onClick={() => onTemplate(query, goal)}>{label}<ChevronRight size={15} /></button>)}</div></div>; }
+
+function InlineAnalysisChat({ input, result, generating, onEvidence, onToast }: { input: StrategyInput; result: StrategyResponse | null; generating: boolean; onEvidence: (evidence: Evidence) => void; onToast: (message: string) => void }) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState(0);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const suggestions = generating
+    ? ["What does the research say about the biggest risk?", "Which competing apps should I examine first?"]
+    : ["Which recommendation has the strongest evidence?", "What assumption should I validate first?", "Turn this into a low-cost experiment."];
+
+  useEffect(() => { threadRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [messages, loading]);
+
+  async function ask(question: string, baseMessages = messages.filter((message) => !message.error)) {
+    const clean = question.trim();
+    if (clean.length < 3 || loading) return;
+    const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: clean, createdAt: new Date().toISOString() };
+    const next = [...baseMessages, userMessage];
+    setMessages(next); setDraft(""); setLoading(true); setPhase(0);
+    const timers = [window.setTimeout(() => setPhase(1), 500), window.setTimeout(() => setPhase(2), 1100)];
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: clean,
+          conversation: baseMessages.slice(-10).map(({ role, content }) => ({ role, content })),
+          documentScope: input.documentScope,
+          analysisContext: {
+            question: input.appIdea,
+            report: result?.report || "",
+            status: generating ? "generating" : "complete",
+            sourceFiles: result?.selectedFiles.map((source) => source.file) || [],
+          },
+        }),
+      });
+      const data = await response.json() as ChatResponse;
+      if (!response.ok) throw new Error(data.error || "The analysis assistant could not answer");
+      setMessages([...next, { id: crypto.randomUUID(), role: "assistant", content: data.answer, sources: data.sources || [], createdAt: new Date().toISOString(), model: data.model, truncated: data.truncated }]);
+    } catch (reason) {
+      setMessages([...next, { id: crypto.randomUUID(), role: "assistant", content: reason instanceof Error ? reason.message : "The analysis assistant could not answer.", createdAt: new Date().toISOString(), error: true }]);
+    } finally { timers.forEach(window.clearTimeout); setLoading(false); }
+  }
+
+  function submit(event: React.FormEvent) { event.preventDefault(); void ask(draft); }
+  function retry() {
+    const lastUser = messages.map((message) => message.role).lastIndexOf("user");
+    if (lastUser < 0) return;
+    void ask(messages[lastUser].content, messages.slice(0, lastUser).filter((message) => !message.error));
+  }
+  function answerClick(event: React.MouseEvent, message: ChatMessage) {
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-citation]");
+    if (!target) return;
+    const evidence = message.sources?.find((source) => source.citation === Number(target.dataset.citation) || source.file === target.dataset.file);
+    if (evidence) onEvidence(evidence);
+  }
+
+  return <section className="inline-analysis-chat" aria-label="Ask about this analysis">
+    <div className="inline-chat-heading"><div className="assistant-mark"><MessageSquareText size={15} /></div><div><h2>Ask about this analysis</h2><p>{generating ? "The report is still being built. Questions use the indexed research until it is ready." : `Answers use this report and its ${result?.selectedFiles.length || 0} retrieved sources.`}</p></div><span className={generating ? "context-status working" : "context-status"}>{generating ? <Loader2 size={12} className="spin" /> : <ShieldCheck size={12} />}{generating ? "Research available" : "Evidence grounded"}</span></div>
+    {!!messages.length && <div className="inline-chat-thread" ref={threadRef} aria-live="polite" aria-busy={loading}>{messages.map((message) => message.role === "user" ? <div className="inline-user-message" key={message.id}><span>You</span><p>{message.content}</p></div> : <article className={`inline-assistant-message${message.error ? " error" : ""}`} key={message.id} onClick={(event) => answerClick(event, message)}><header><div><Sparkles size={14} /><strong>{message.error ? "Answer unavailable" : "Analysis assistant"}</strong>{!message.error && <small>{message.sources?.length || 0} sources · {message.model || "Gemini"}</small>}</div>{!message.error && <button className="icon-button" title="Copy answer" onClick={(event) => { event.stopPropagation(); void navigator.clipboard.writeText(message.content); onToast("Answer copied"); }}><Copy size={14} /></button>}</header>{message.error ? <><p>{message.content}</p><button className="button secondary compact" onClick={retry}><RefreshCw size={13} />Try again</button></> : <div className="inline-answer-body strategy-report" dangerouslySetInnerHTML={{ __html: markdownToHtml(message.content, message.sources || [], false) }} />}{message.truncated && <div className="chat-warning"><CircleAlert size={13} />The answer may end early because it reached the model output limit.</div>}</article>)}</div>}
+    {loading && <div className="inline-chat-loading" aria-live="polite"><Loader2 size={15} className="spin" /><span>{["Searching the research", "Checking supporting evidence", "Writing a grounded answer"][phase]}</span></div>}
+    {!messages.length && <div className="inline-chat-suggestions">{suggestions.map((suggestion) => <button key={suggestion} onClick={() => setDraft(suggestion)}>{suggestion}</button>)}</div>}
+    <form className="inline-chat-composer" onSubmit={submit}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void ask(draft); } }} maxLength={4000} placeholder={generating ? "Ask the research while the analysis is generating…" : "Ask a follow-up without leaving this analysis…"} aria-label="Ask about this analysis" /><div><span>{draft.length.toLocaleString()} / 4,000 · Ctrl + Enter to send</span><button className="button primary" disabled={loading || draft.trim().length < 3}>{loading ? <Loader2 size={15} className="spin" /> : <MessageSquareText size={15} />}{loading ? "Checking evidence" : "Ask"}</button></div></form>
+  </section>;
+}
+
+const chatStarters = [
+  "Compare Finch and Daylio's retention patterns.",
+  "What makes Wysa different from Replika?",
+  "Which monetization lessons from Calm could a student wellness app reuse?",
+];
+
+function readStoredChat(): ChatMessage[] {
+  try {
+    const value = JSON.parse(localStorage.getItem("strategy-research-chat") || "[]");
+    return Array.isArray(value) ? value.filter((item) => item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string").slice(-40) : [];
+  } catch { return []; }
+}
+
+function ResearchChat({ documents, onToast }: { documents: LibraryDocument[]; onToast: (message: string) => void }) {
+  const [messages, setMessages] = useState<ChatMessage[]>(readStoredChat);
+  const [draft, setDraft] = useState("");
+  const [scope, setScope] = useState("all");
+  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [activeSources, setActiveSources] = useState<Evidence[]>([]);
+  const [selectedEvidence, setSelectedEvidence] = useState<Evidence | null>(null);
+  const [activeMessageId, setActiveMessageId] = useState("");
+  const [evidenceTab, setEvidenceTab] = useState<EvidenceTab>("sources");
+  const threadRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { localStorage.setItem("strategy-research-chat", JSON.stringify(messages.slice(-40))); }, [messages]);
+  useEffect(() => {
+    const latest = [...messages].reverse().find((message) => message.role === "assistant" && message.sources?.length);
+    if (latest && !activeSources.length) selectAnswer(latest);
+  }, []);
+  useEffect(() => { threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" }); }, [messages, loading]);
+
+  function selectAnswer(message: ChatMessage) {
+    const sources = message.sources || [];
+    setActiveMessageId(message.id); setActiveSources(sources); setSelectedEvidence(sources[0] || null); setEvidenceTab("sources");
+  }
+
+  async function submit(question: string, baseMessages = messages.filter((message) => !message.error)) {
+    const clean = question.trim();
+    if (clean.length < 3 || loading) return;
+    const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: clean, createdAt: new Date().toISOString() };
+    const nextMessages = [...baseMessages, userMessage];
+    setMessages(nextMessages); setDraft(""); setLoading(true); setProgress(0);
+    const timers = [window.setTimeout(() => setProgress(1), 650), window.setTimeout(() => setProgress(2), 1400)];
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: clean, conversation: baseMessages.slice(-10).map(({ role, content }) => ({ role, content })), documentScope: scope }),
+      });
+      const data = await response.json() as ChatResponse;
+      if (!response.ok) throw new Error(data.error || "The research chat could not answer");
+      const assistantMessage: ChatMessage = { id: crypto.randomUUID(), role: "assistant", content: data.answer, sources: data.sources || [], createdAt: new Date().toISOString(), model: data.model, truncated: data.truncated };
+      setMessages([...nextMessages, assistantMessage]); selectAnswer(assistantMessage);
+    } catch (reason) {
+      setMessages([...nextMessages, { id: crypto.randomUUID(), role: "assistant", content: reason instanceof Error ? reason.message : "The research chat could not answer.", createdAt: new Date().toISOString(), error: true }]);
+    } finally { timers.forEach(window.clearTimeout); setLoading(false); }
+  }
+
+  function send(event: React.FormEvent) { event.preventDefault(); void submit(draft); }
+  function retry() {
+    const lastUser = messages.map((message) => message.role).lastIndexOf("user");
+    if (lastUser < 0) return;
+    const question = messages[lastUser].content;
+    void submit(question, messages.slice(0, lastUser).filter((message) => !message.error));
+  }
+  function clearChat() { setMessages([]); setActiveSources([]); setSelectedEvidence(null); setActiveMessageId(""); onToast("Conversation cleared"); }
+  async function copyMessage(message: ChatMessage) { await navigator.clipboard.writeText(message.content); onToast("Answer copied"); }
+  function citationClick(event: React.MouseEvent, message: ChatMessage) {
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-citation]");
+    if (!target) return;
+    selectAnswer(message);
+    const evidence = message.sources?.find((item) => item.citation === Number(target.dataset.citation) || item.file === target.dataset.file);
+    if (evidence) { setSelectedEvidence(evidence); setEvidenceTab("passages"); }
+  }
+
+  return <div className="chat-page page-stack">
+    <PageHeader eyebrow="Evidence-backed conversation" title="Research Chat" description="Explore the knowledge base through follow-up questions. Every answer keeps its retrieved evidence attached." actions={<button className="button secondary" onClick={clearChat} disabled={!messages.length || loading}><Trash2 size={15} />New conversation</button>} />
+    <div className="chat-layout">
+      <section className="chat-workspace surface">
+        <div className="chat-toolbar"><div><MessageSquareText size={16} /><strong>Research conversation</strong><span>{messages.filter((message) => message.role === "assistant" && !message.error).length} answers</span></div><label><span>Search scope</span><select value={scope} onChange={(event) => setScope(event.target.value)} disabled={loading}><option value="all">All indexed documents</option><option value="apps">App case studies</option><option value="features">Feature research</option><option value="playbooks">Category playbooks</option><option value="strategy">Strategy research</option><option value="summary">Research summaries</option></select></label></div>
+        <div className="chat-thread" ref={threadRef} aria-live="polite" aria-busy={loading}>
+          {!messages.length && <div className="chat-empty"><div className="chat-empty-mark"><MessageSquareText size={26} /></div><h2>Ask the research, then ask again</h2><p>Start with a product question and use follow-ups to compare evidence, challenge assumptions, or narrow a recommendation.</p><div>{chatStarters.map((starter) => <button key={starter} onClick={() => void submit(starter)}>{starter}<ChevronRight size={15} /></button>)}</div></div>}
+          {messages.map((message) => message.role === "user" ? <article className="chat-question" key={message.id}><span>You</span><p>{message.content}</p><time>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></article> : <article className={`chat-answer${message.error ? " error" : ""}${activeMessageId === message.id ? " active" : ""}`} key={message.id} onClick={(event) => citationClick(event, message)}><header><div><span className="assistant-mark"><Sparkles size={14} /></span><div><strong>{message.error ? "Answer unavailable" : "Research advisor"}</strong><small>{message.error ? "Request failed" : `${message.sources?.length || 0} sources${message.model ? ` · ${message.model}` : ""}`}</small></div></div><div>{!message.error && <button className="icon-button" onClick={(event) => { event.stopPropagation(); void copyMessage(message); }} title="Copy answer"><Copy size={15} /></button>}{message.sources?.length ? <button className="icon-text" onClick={(event) => { event.stopPropagation(); selectAnswer(message); }}><FileSearch size={14} />Evidence</button> : null}</div></header>{message.error ? <p>{message.content}</p> : <div className="chat-answer-body strategy-report" dangerouslySetInnerHTML={{ __html: markdownToHtml(message.content, message.sources || [], false) }} />}{message.truncated && <div className="chat-warning"><CircleAlert size={14} />This answer reached the model output limit and may end early.</div>}{message.error && <button className="button secondary compact" onClick={retry}><RefreshCw size={14} />Try again</button>}</article>)}
+          {loading && <ChatGenerationProgress active={progress} />}
+        </div>
+        <form className="chat-composer" onSubmit={send}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void submit(draft); } }} maxLength={4000} placeholder="Ask a follow-up about the product research…" aria-label="Research chat message" /><div><span>{draft.length.toLocaleString()} / 4,000 · Ctrl + Enter to send</span><button className="button primary" disabled={loading || draft.trim().length < 3}>{loading ? <Loader2 className="spin" size={16} /> : <MessageSquareText size={16} />}{loading ? "Working" : "Ask research"}</button></div></form>
+      </section>
+      <ChatEvidencePanel sources={activeSources} selected={selectedEvidence} onSelect={(source) => { setSelectedEvidence(source); setEvidenceTab("passages"); }} tab={evidenceTab} onTab={setEvidenceTab} documents={documents.length} />
+    </div>
+  </div>;
+}
+
+function ChatGenerationProgress({ active }: { active: number }) {
+  const steps = ["Searching research library", "Selecting supporting passages", "Writing the response"];
+  return <div className="chat-progress"><Loader2 className="spin" size={17} /><div>{steps.map((step, index) => <span className={index < active ? "done" : index === active ? "active" : ""} key={step}>{index < active ? <Check size={12} /> : index + 1} {step}</span>)}</div></div>;
+}
+
+function ChatEvidencePanel({ sources, selected, onSelect, tab, onTab, documents }: { sources: Evidence[]; selected: Evidence | null; onSelect: (source: Evidence) => void; tab: EvidenceTab; onTab: (tab: EvidenceTab) => void; documents: number }) {
+  return <aside className="chat-evidence evidence-panel"><div className="evidence-header"><div><p className="eyebrow">Current answer</p><h2>Sources &amp; Evidence</h2></div><span className="source-total">{sources.length} sources</span></div><div className="evidence-tabs"><button className={tab === "sources" ? "active" : ""} onClick={() => onTab("sources")}>Sources</button><button className={tab === "passages" ? "active" : ""} onClick={() => onTab("passages")}>Passage</button><button className={tab === "details" ? "active" : ""} onClick={() => onTab("details")}>Details</button></div>{!sources.length ? <div className="panel-empty"><FileSearch size={25} /><strong>No answer selected</strong><p>Ask a question or select an earlier answer to inspect the evidence used.</p></div> : tab === "sources" ? <div className="source-list">{sources.map((source) => <button key={`${source.file}-${source.citation}`} className={selected?.citation === source.citation ? "selected" : ""} onClick={() => onSelect(source)}><span className="citation-number">{source.citation}</span><div><strong>{source.title}</strong><span>{source.file}</span><small>{source.section} · Chunk {source.chunk}</small></div><Score value={source.score} /></button>)}</div> : tab === "passages" ? <div className="passage-view">{selected ? <><div className="passage-meta"><span className="citation-number">{selected.citation}</span><div><strong>{selected.title}</strong><span>{selected.section} · Chunk {selected.chunk}</span></div><Score value={selected.score} /></div><blockquote>{selected.passage}</blockquote><div className="retrieval-reason"><strong>Why it was retrieved</strong><p>{selected.reasons.join(", ")}.</p></div></> : <p>Select a source to inspect its passage.</p>}</div> : <div className="detail-list"><Detail label="Knowledge base" value={`${documents} indexed documents`} /><Detail label="Sources included" value={String(sources.length)} /><Detail label="Retrieval method" value="Weighted keyword + category" /><Detail label="Conversation context" value="Up to 10 recent messages" /><Detail label="Maximum message" value="4,000 characters" /><p className="honesty-note">Each answer sends only the strongest retrieved sources to Gemini. Browser-only demo uploads are not included in retrieval.</p></div>}</aside>;
+}
 
 function EvidencePanel({ result, selected, onSelect, tab, onTab, onClose, onOpenLibrary, responseTime }: { result: StrategyResponse | null; selected: Evidence | null; onSelect: (item: Evidence) => void; tab: EvidenceTab; onTab: (tab: EvidenceTab) => void; onClose: () => void; onOpenLibrary: () => void; responseTime: number }) {
   return <aside className="evidence-panel"><div className="evidence-header"><div><p className="eyebrow">Analysis trace</p><h2>Sources & Evidence</h2></div><button className="icon-button" onClick={onClose} aria-label="Close evidence"><X size={17} /></button></div><div className="evidence-tabs" role="tablist">{(["sources", "passages", "details"] as EvidenceTab[]).map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => onTab(item)}>{item === "passages" ? "Retrieved passages" : item === "details" ? "Analysis details" : "Sources"}</button>)}</div>
@@ -377,18 +571,23 @@ function AnalysisHistory({ analyses, onOpen }: { analyses: Analysis[]; onOpen: (
 
 function Evaluation() { const [ratings, setRatings] = useState<Record<string, string>>({}); const rows = [{ id: "e1", question: "What drives retention in journaling apps?", expected: "Daylio / Finch", retrieved: "Daylio, Finch", retrieval: "Relevant", support: "Supported" }, { id: "e2", question: "What ethical risks apply to AI companions?", expected: "Ethical risks", retrieved: "Ethical Risks, Replika", retrieval: "Relevant", support: "Supported" }, { id: "e3", question: "Which monetization model fits meditation?", expected: "Monetization models", retrieved: "Calm, Monetization", retrieval: "Partially relevant", support: "Partially supported" }]; return <div className="page-stack"><PageHeader eyebrow="Demo evaluation set" title="Evaluation" description="Review a small labelled test set for retrieval relevance and answer grounding. These values are demonstration data, not live production telemetry." /><div className="demo-notice"><CircleAlert size={16} /><div><strong>Manually curated demo metrics</strong><span>Ratings below illustrate the evaluation workflow and should not be presented as automatically measured system performance.</span></div></div><section className="metrics-strip evaluation-metrics"><Metric label="Citation coverage" value="83%" note="Demo test set" /><Metric label="Retrieval relevance" value="2.7/3" note="Manual reviewer rating" /><Metric label="Grounded-answer rate" value="67%" note="Demo test set" /><Metric label="Total test queries" value="3" note="Curated examples" /></section><section className="surface"><SectionHeading title="Evaluation questions" subtitle="Compare expected evidence with retrieved sources, then record a reviewer judgement." /><div className="table-scroll"><table className="data-table evaluation-table"><thead><tr><th>Test question</th><th>Expected source</th><th>Retrieved source</th><th>Retrieval result</th><th>Grounding</th><th>Reviewer rating</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.question}</strong></td><td>{row.expected}</td><td>{row.retrieved}</td><td><span className="review-status">{row.retrieval}</span></td><td><span className="review-status">{row.support}</span></td><td><select value={ratings[row.id] || ""} onChange={(event) => setRatings((current) => ({ ...current, [row.id]: event.target.value }))}><option value="">Not reviewed</option><option>Relevant</option><option>Partially relevant</option><option>Irrelevant</option></select></td></tr>)}</tbody></table></div></section></div>; }
 
-function markdownToHtml(markdown: string, evidence: Evidence[]) {
+function markdownToHtml(markdown: string, evidence: Evidence[], includeCitationKey = true) {
   const citationMap = new Map(evidence.map((item) => [item.file.toLowerCase(), item.citation]));
+  const citationNumbers = new Set(evidence.map((item) => item.citation));
   const lines = markdown.split(/\r?\n/); const html: string[] = []; let list: "ul" | "ol" | null = null;
   const close = () => { if (list) { html.push(`</${list}>`); list = null; } };
   const inline = (value: string) => {
     let output = escapeHtml(value).replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+    output = output.replace(/\[([\d,\s]+)\]/g, (match, values) => {
+      const numbers = String(values).split(",").map((value) => Number(value.trim()));
+      return numbers.length && numbers.every((number) => citationNumbers.has(number)) ? numbers.map((number) => `<button class="inline-citation" data-citation="${number}" title="Open source ${number}">[${number}]</button>`).join(" ") : match;
+    });
     output = output.replace(/\[?(?:(?:Source|Sources):\s*)?((?:apps|features|playbooks|strategy|summary)\/[\w./-]+\.md)\]?/gi, (_match, file) => { const citation = citationMap.get(String(file).toLowerCase()); return citation ? `<button class="inline-citation" data-citation="${citation}" data-file="${file}" title="Open ${file}">[${citation}]</button>` : `<code>${file}</code>`; });
     return output;
   };
-  for (const raw of lines) { const line = raw.trim(); if (!line) { close(); continue; } if (line.startsWith("#### ")) { close(); html.push(`<h4>${inline(line.slice(5))}</h4>`); } else if (line.startsWith("### ")) { close(); html.push(`<h3>${inline(line.slice(4))}</h3>`); } else if (line.startsWith("## ")) { close(); html.push(`<h2>${inline(line.slice(3))}</h2>`); } else if (line.startsWith("# ")) { close(); html.push(`<h1>${inline(line.slice(2))}</h1>`); } else if (line.startsWith("- ")) { if (list !== "ul") { close(); list = "ul"; html.push("<ul>"); } html.push(`<li>${inline(line.slice(2))}</li>`); } else if (/^\d+\.\s/.test(line)) { if (list !== "ol") { close(); list = "ol"; html.push("<ol>"); } html.push(`<li>${inline(line.replace(/^\d+\.\s/, ""))}</li>`); } else if (line.startsWith("> ")) { close(); html.push(`<blockquote>${inline(line.slice(2))}</blockquote>`); } else { close(); html.push(`<p>${inline(line)}</p>`); } }
+  for (const raw of lines) { const line = raw.trim(); if (!line) { close(); continue; } if (/^-{3,}$/.test(line)) { close(); html.push("<hr>"); } else if (line.startsWith("#### ")) { close(); html.push(`<h4>${inline(line.slice(5))}</h4>`); } else if (line.startsWith("### ")) { close(); html.push(`<h3>${inline(line.slice(4))}</h3>`); } else if (line.startsWith("## ")) { close(); html.push(`<h2>${inline(line.slice(3))}</h2>`); } else if (line.startsWith("# ")) { close(); html.push(`<h1>${inline(line.slice(2))}</h1>`); } else if (line.startsWith("- ") || line.startsWith("* ")) { if (list !== "ul") { close(); list = "ul"; html.push("<ul>"); } html.push(`<li>${inline(line.slice(2))}</li>`); } else if (/^\d+\.\s/.test(line)) { if (list !== "ol") { close(); list = "ol"; html.push("<ol>"); } html.push(`<li>${inline(line.replace(/^\d+\.\s/, ""))}</li>`); } else if (line.startsWith("> ")) { close(); html.push(`<blockquote>${inline(line.slice(2))}</blockquote>`); } else { close(); html.push(`<p>${inline(line)}</p>`); } }
   close();
-  if (evidence.length) html.unshift(`<div class="citation-key"><span>Evidence used</span>${evidence.slice(0, 8).map((item) => `<button data-citation="${item.citation}" data-file="${item.file}">[${item.citation}] ${escapeHtml(item.title)}</button>`).join("")}</div>`);
+  if (includeCitationKey && evidence.length) html.unshift(`<div class="citation-key"><span>Evidence used</span>${evidence.slice(0, 8).map((item) => `<button data-citation="${item.citation}" data-file="${item.file}">[${item.citation}] ${escapeHtml(item.title)}</button>`).join("")}</div>`);
   return html.join("");
 }
 
