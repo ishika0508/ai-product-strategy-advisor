@@ -16,6 +16,7 @@ services:
     name: ai-product-strategy-advisor
     runtime: node
     plan: free
+    healthCheckPath: /health
     buildCommand: npm install && npm run build
     startCommand: npm start
     envVars:
