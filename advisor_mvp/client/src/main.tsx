@@ -38,6 +38,34 @@ import {
 } from "lucide-react";
 import "./styles.css";
 
+const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+
+async function apiFetch(path: string, init: RequestInit = {}) {
+  const retryDelays = [0, 5_000, 10_000, 15_000, 20_000];
+  let lastError: unknown = new Error("The AI service is unavailable.");
+  for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
+    if (retryDelays[attempt]) await new Promise((resolve) => window.setTimeout(resolve, retryDelays[attempt]));
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 75_000);
+    try {
+      const headers = new Headers(init.headers);
+      headers.set("Accept", "application/json");
+      const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers, signal: controller.signal });
+      const isJson = response.headers.get("content-type")?.includes("application/json");
+      if (isJson && response.status < 500) return response;
+      if (isJson && response.ok) return response;
+      lastError = new Error(`The AI service returned ${response.status}.`);
+    } catch (error) {
+      lastError = error;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+  throw new Error(lastError instanceof Error && lastError.name !== "AbortError"
+    ? `${lastError.message} Please try again.`
+    : "The AI service is still waking up. Please try again in a moment.");
+}
+
 type Page = "overview" | "advisor" | "chat" | "library" | "history" | "retrieval" | "evaluation";
 type EvidenceTab = "sources" | "passages" | "details";
 type Category = "Other / unsure" | "AI companion" | "Wellness app" | "Journaling app" | "Meditation app" | "Habit tracker" | "Consumer AI app";
@@ -173,12 +201,13 @@ function App() {
   const [input, setInput] = useState<StrategyInput>(defaultInput);
   const [selectedEvidence, setSelectedEvidence] = useState<Evidence | null>(null);
   const [toast, setToast] = useState("");
+  const [serviceState, setServiceState] = useState<"connecting" | "connected" | "error">("connecting");
 
   useEffect(() => {
-    fetch("/api/library")
+    apiFetch("/api/library")
       .then((response) => response.json())
-      .then((data) => setDocuments(data.documents || []))
-      .catch(() => setDocuments([]));
+      .then((data) => { setDocuments(data.documents || []); setServiceState("connected"); })
+      .catch(() => { setDocuments([]); setServiceState("error"); });
   }, []);
 
   useEffect(() => {
@@ -209,7 +238,7 @@ function App() {
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
       <Sidebar page={page} collapsed={collapsed} mobileOpen={mobileNav} onNavigate={navigate} onCollapse={() => setCollapsed(!collapsed)} onClose={() => setMobileNav(false)} />
       <div className="app-frame">
-        <Topbar page={page} onMenu={() => setMobileNav(true)} onStart={() => navigate("advisor")} />
+        <Topbar page={page} serviceState={serviceState} onMenu={() => setMobileNav(true)} onStart={() => navigate("advisor")} />
         <main className="main-workspace">
           {page === "overview" && <Overview documents={documents} analyses={analyses} onNavigate={navigate} onOpenAnalysis={openAnalysis} />}
           {page === "advisor" && (
@@ -269,9 +298,10 @@ function Sidebar({ page, collapsed, mobileOpen, onNavigate, onCollapse, onClose 
   );
 }
 
-function Topbar({ page, onMenu, onStart }: { page: Page; onMenu: () => void; onStart: () => void }) {
+function Topbar({ page, serviceState, onMenu, onStart }: { page: Page; serviceState: "connecting" | "connected" | "error"; onMenu: () => void; onStart: () => void }) {
   const title = navigation.flatMap((group) => group.items).find((item) => item.id === page)?.label || "Workspace";
-  return <header className="topbar"><button className="icon-button menu-button" onClick={onMenu} aria-label="Open navigation"><Menu size={19} /></button><div className="breadcrumb"><span>Product Strategy Workspace</span><ChevronRight size={14} /><strong>{title}</strong></div><div className="top-actions"><span className="environment"><span />Gemini connected</span><button className="button primary compact" onClick={onStart}><Plus size={16} />New analysis</button></div></header>;
+  const serviceLabel = serviceState === "connecting" ? "Connecting to research service" : serviceState === "error" ? "Research service unavailable" : "Gemini connected";
+  return <header className="topbar"><button className="icon-button menu-button" onClick={onMenu} aria-label="Open navigation"><Menu size={19} /></button><div className="breadcrumb"><span>Product Strategy Workspace</span><ChevronRight size={14} /><strong>{title}</strong></div><div className="top-actions"><span className={`environment ${serviceState}`} role="status"><span />{serviceLabel}</span><button className="button primary compact" onClick={onStart}><Plus size={16} />New analysis</button></div></header>;
 }
 
 function PageHeader({ eyebrow, title, description, actions }: { eyebrow?: string; title: string; description: string; actions?: React.ReactNode }) {
@@ -321,7 +351,7 @@ function Advisor({ input, setInput, result, setResult, documents, onSaved, selec
     setLoading(true); setProgress(0); setSaved(false); setResult(null); setSelectedEvidence(null); setChatInput({ ...input }); setChatSession((value) => value + 1); startedAt.current = performance.now();
     const timers = [window.setTimeout(() => setProgress(1), 650), window.setTimeout(() => setProgress(2), 1500)];
     try {
-      const response = await fetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+      const response = await apiFetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Analysis could not be generated");
       setResult(data); setSelectedEvidence(data.selectedFiles?.[0] || null); setEvidenceOpen(true);
@@ -386,7 +416,7 @@ function InlineAnalysisChat({ input, result, generating, onEvidence, onToast }: 
     setMessages(next); setDraft(""); setLoading(true); setPhase(0);
     const timers = [window.setTimeout(() => setPhase(1), 500), window.setTimeout(() => setPhase(2), 1100)];
     try {
-      const response = await fetch("/api/chat", {
+      const response = await apiFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -476,7 +506,7 @@ function ResearchChat({ documents, onToast }: { documents: LibraryDocument[]; on
     setMessages(nextMessages); setDraft(""); setLoading(true); setProgress(0);
     const timers = [window.setTimeout(() => setProgress(1), 650), window.setTimeout(() => setProgress(2), 1400)];
     try {
-      const response = await fetch("/api/chat", {
+      const response = await apiFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: clean, conversation: baseMessages.slice(-10).map(({ role, content }) => ({ role, content })), documentScope: scope }),
@@ -563,7 +593,7 @@ function DocumentDrawer({ document, onClose }: { document: LibraryDocument; onCl
 
 function RetrievalExplorer({ onUseEvidence }: { onUseEvidence: (evidence: Evidence) => void }) {
   const [query, setQuery] = useState("retention patterns for a student journaling app"); const [scope, setScope] = useState("all"); const [results, setResults] = useState<Evidence[]>([]); const [loading, setLoading] = useState(false); const [error, setError] = useState("");
-  async function run(event?: React.FormEvent) { event?.preventDefault(); setLoading(true); setError(""); try { const response = await fetch("/api/retrieve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, documentScope: scope }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error); setResults(data.results || []); } catch (reason) { setError(reason instanceof Error ? reason.message : "Retrieval failed"); } finally { setLoading(false); } }
+  async function run(event?: React.FormEvent) { event?.preventDefault(); setLoading(true); setError(""); try { const response = await apiFetch("/api/retrieve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, documentScope: scope }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error); setResults(data.results || []); } catch (reason) { setError(reason instanceof Error ? reason.message : "Retrieval failed"); } finally { setLoading(false); } }
   return <div className="page-stack"><PageHeader eyebrow="Analyst tool" title="Retrieval Explorer" description="Test a query against the deployed knowledge base and inspect the ranked passages before answer generation." /><form className="retrieval-query surface" onSubmit={run}><label><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Enter a query to inspect retrieval results…" /></label><select value={scope} onChange={(event) => setScope(event.target.value)}><option value="all">All collections</option><option value="apps">App case studies</option><option value="features">Features</option><option value="playbooks">Playbooks</option><option value="strategy">Strategy</option></select><div className="method-chip">Weighted retrieval</div><button className="button primary" disabled={loading}>{loading ? <Loader2 className="spin" size={16} /> : <FileSearch size={16} />}Run search</button></form><div className="retrieval-note"><CircleAlert size={15} />This build uses deterministic keyword and category weighting. Semantic and hybrid modes are intentionally not shown because embeddings are not connected to this endpoint.</div>{error && <div className="error-state">{error}</div>}{results.length ? <section className="surface"><SectionHeading title="Ranked passages" subtitle={`${results.length} passages selected from the current research scope.`} /><div className="retrieval-results">{results.map((item, index) => <article key={item.file}><span className="rank">{index + 1}</span><div className="result-main"><div><strong>{item.title}</strong><span>{item.file} · {prettyCategory(item.category)}</span></div><p>{item.passage}</p><small>Matched by {item.reasons.join(", ")}</small></div><div className="result-side"><Score value={item.score} /><span>Selected</span><button className="text-button" onClick={() => onUseEvidence(item)}>Inspect <ChevronRight size={14} /></button></div></article>)}</div></section> : <div className="retrieval-empty"><FileSearch size={24} /><h2>Run a query to inspect retrieval</h2><p>Results will show the actual files, scores, reasons, and extracted passages selected by the backend.</p></div>}</div>;
 }
 

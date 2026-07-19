@@ -1,5 +1,18 @@
 services:
   - type: web
+    name: ishika-ai-product-strategy-advisor-ui
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: advisor_mvp/public
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://ai-product-strategy-advisor.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
     name: ai-product-strategy-advisor
     runtime: node
     plan: free

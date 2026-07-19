@@ -16,6 +16,9 @@ const USE_GEMINI = Boolean(GEMINI_API_KEY);
 const RATE_LIMIT_MAX = positiveInteger(process.env.RATE_LIMIT_MAX, 10);
 const RATE_LIMIT_WINDOW_MS = positiveInteger(process.env.RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000);
 const RATE_LIMITS = new Map();
+const CORS_ORIGINS = new Set([
+  "https://ishika-ai-product-strategy-advisor-ui.onrender.com",
+]);
 
 function positiveInteger(value, fallback) {
   const parsed = Number(value);
@@ -809,6 +812,19 @@ function serveStatic(req, res) {
 
 const server = http.createServer(async (req, res) => {
   try {
+    const requestOrigin = String(req.headers.origin || "");
+    if (CORS_ORIGINS.has(requestOrigin)) {
+      res.setHeader("Access-Control-Allow-Origin", requestOrigin);
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      res.setHeader("Vary", "Origin");
+    }
+    if (req.method === "OPTIONS") {
+      res.writeHead(CORS_ORIGINS.has(requestOrigin) ? 204 : 403);
+      res.end();
+      return;
+    }
+
     const requestUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
     if (req.method === "GET" && requestUrl.pathname === "/api/library") {

@@ -66,6 +66,9 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .top-actions, .header-actions { display: flex; align-items: center; gap: 9px; }
 .environment { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
 .environment > span { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+.environment.connecting > span { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); animation: service-pulse 1.4s ease-in-out infinite; }
+.environment.error { color: var(--danger); }
+.environment.error > span { background: var(--danger); box-shadow: 0 0 0 3px #fff1f2; }
 .menu-button { display: none !important; }
 
 .page-header { display: flex; min-height: 74px; align-items: flex-start; justify-content: space-between; gap: 28px; }
@@ -383,6 +386,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .toast { position: fixed; z-index: 100; bottom: 22px; left: 50%; display: inline-flex; min-height: 38px; align-items: center; gap: 7px; transform: translateX(-50%); border-radius: 7px; padding: 0 13px; background: #171a22; box-shadow: var(--shadow); color: white; font-size: 11px; }
 .spin { animation: spin 850ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes service-pulse { 50% { opacity: .35; transform: scale(.75); } }
 .nav-backdrop { display: none; }
 
 @media (max-width: 1180px) {
